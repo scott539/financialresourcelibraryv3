@@ -166,9 +166,16 @@ const DownloadModal: React.FC<DownloadModalProps> = ({
     }
   };
 
-  // Kit's success still leaves a confirmation email to click (double opt-in), so the plain
-  // download case says only what has happened and what is left to do (Decision 17, bpm-data #190).
-  const isPlainDownload = !resource.isComingSoon && !resource.isOpenDirectly && actionType !== 'gdrive';
+  // Kit's success still leaves a confirmation email to click (double opt-in), so every success
+  // view says only what has happened and what is left to do (Decisions 17 and 19, bpm-data #190).
+  // The visitor is not on the list until they click Kit's email, so no view welcomes them yet.
+  const successCopy = resource.isComingSoon
+    ? { heading: 'Almost done', line: "Check your email to confirm your subscription. Once you do, we'll email you when this resource launches." }
+    : resource.isOpenDirectly
+      ? { heading: 'Your tool opened in a new\u00a0tab', line: 'Check your email to confirm your subscription.' }
+      : actionType === 'gdrive'
+        ? { heading: 'Google Drive opened in a new\u00a0tab', line: 'Check your email to confirm your subscription.' }
+        : { heading: 'Your download has started', line: 'Check your email to confirm your subscription.' };
 
   const renderSuccess = () => (
     <div className="text-center py-8 animate-fade-in-scale">
@@ -177,16 +184,8 @@ const DownloadModal: React.FC<DownloadModalProps> = ({
           <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
         </svg>
       </div>
-      <h2 className="text-2xl font-black text-ink tracking-tight mb-2">{isPlainDownload ? 'Your download has started' : "You're All Set!"}</h2>
-      <p className="text-gray-600 text-sm max-w-sm mx-auto mb-8 leading-relaxed">
-        {resource.isComingSoon 
-          ? "We've added your email. We will notify you as soon as this brand new resource launches!"
-          : resource.isOpenDirectly
-            ? "The web app/calculator has opened in a new tab! Welcome to our community."
-            : actionType === 'gdrive'
-              ? "Your Google Drive folder has opened! You will now receive future updates and free resources."
-              : "Check your email to confirm your subscription."}
-      </p>
+      <h2 className="text-2xl font-black text-ink tracking-tight mb-2">{successCopy.heading}</h2>
+      <p className="text-gray-600 text-sm max-w-sm mx-auto mb-8 leading-relaxed">{successCopy.line}</p>
       
       <div className="flex flex-col gap-3">
         {actionType === 'gdrive' && resource.googleDriveUrl && (

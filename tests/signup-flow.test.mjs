@@ -153,34 +153,105 @@ test('negative control: the source check catches PR 14\'s click handler', () => 
   assert.ok(problems.some(p => /saveSubscriberEmail calls/.test(p)), problems.join('; '));
 });
 
-// Decision 17 (bpm-data #190): Kit's success still leaves a confirmation email under double
-// opt-in, so the download success view never claims more than that. Returns the problems found.
+// Decisions 17 and 19 (bpm-data #190): Kit's success still leaves a confirmation email under
+// double opt-in, so no success view claims more than that. Each view (plain download, coming
+// soon, tool, Google Drive) states what actually happened and tells the visitor to confirm by
+// email. Returns the problems found.
+const CONFIRM = 'Check your email to confirm your subscription.';
+const SUCCESS_VIEWS = [
+  { name: 'coming soon', heading: "'Almost done'" },
+  { name: 'tool', heading: "'Your tool opened in a new\\u00a0tab'" },
+  { name: 'Google Drive', heading: "'Google Drive opened in a new\\u00a0tab'" },
+  { name: 'download', heading: "'Your download has started'" },
+];
+// Phrases the old success views used. None of them is true until the visitor confirms.
+const OLD_CLAIMS = [/All Set/i, /welcome/i, /community/i, /We've added your email/i, /will now receive/i,
+  /notify you as soon/i, /on the list/i, /successfully started/i, /downloads folder/i, /has opened!/i];
+
 function successCopyProblems(text) {
   const problems = [];
+  const copy = text.match(/const successCopy = ([\s\S]*?);\n/);
   const view = text.match(/const renderSuccess = \(\) => \(([\s\S]*?)\n  \);/);
+  if (!copy) return ['no successCopy'];
   if (!view) return ['no success view'];
-  const body = view[1];
-  if (!body.includes("isPlainDownload ? 'Your download has started'")) problems.push('the download heading is not "Your download has started"');
-  if (!body.includes('"Check your email to confirm your subscription."')) problems.push('the download line does not say to confirm by email');
-  // Phrases only the old download line used (the calculator line's "Welcome" is capitalized).
-  for (const claim of [/successfully started/, /downloads folder/, /welcome to our community/]) {
-    if (claim.test(body)) problems.push(`the download line still says ${claim.source}`);
+  const branches = [...copy[1].matchAll(/\{ heading: ('(?:[^'\\]|\\.)*'|"[^"]*"), line: ("[^"]*"|'[^']*') \}/g)];
+  if (branches.length !== SUCCESS_VIEWS.length) problems.push(`expected ${SUCCESS_VIEWS.length} success views, found ${branches.length}`);
+  SUCCESS_VIEWS.forEach((expected, i) => {
+    const branch = branches[i];
+    if (!branch) return;
+    if (branch[1] !== expected.heading) problems.push(`the ${expected.name} heading is ${branch[1]}, not ${expected.heading}`);
+    if (!branch[2].includes(CONFIRM)) problems.push(`the ${expected.name} line does not say to confirm by email`);
+  });
+  if (!/^resource\.isComingSoon\s*\?[\s\S]*?: resource\.isOpenDirectly\s*\?[\s\S]*?: actionType === 'gdrive'\s*\?/.test(copy[1])) {
+    problems.push('successCopy does not branch coming soon, tool, Google Drive, download in that order');
   }
-  if (!/const isPlainDownload = !resource\.isComingSoon && !resource\.isOpenDirectly && actionType !== 'gdrive';/.test(text)) problems.push('isPlainDownload does not pick out the plain download case');
+  for (const claim of OLD_CLAIMS) {
+    if (claim.test(copy[1]) || claim.test(view[1])) problems.push(`a success view still says ${claim.source}`);
+  }
+  if (!view[1].includes('{successCopy.heading}') || !view[1].includes('{successCopy.line}')) problems.push('the success view does not show successCopy');
+  // Each view keeps its job: the Drive link stays, and Back to Library closes the modal.
+  if (!/actionType === 'gdrive' && resource\.googleDriveUrl && \(/.test(view[1]) || !view[1].includes('Open in Google Drive')) problems.push('the Drive link is gone');
+  if (!view[1].includes('Back to Library')) problems.push('the Back to Library button is gone');
   return problems;
 }
 
-test('the download success view says the download started and to confirm by email, nothing more', () => {
+test('every success view says what happened and to confirm by email, nothing more', () => {
   assert.deepEqual(successCopyProblems(src), []);
 });
 
-test('negative control: the old download success copy fails the copy check', () => {
-  const old = src
-    .replace("isPlainDownload ? 'Your download has started' : \"You're All Set!\"", '"You\'re All Set!"')
-    .replace('"Check your email to confirm your subscription."', '"Your download has successfully started! Check your downloads folder, and welcome to our community."');
-  assert.notEqual(old, src, 'the broken copy differs from the source');
-  const problems = successCopyProblems(old);
-  assert.ok(problems.some(p => /heading/.test(p)), problems.join('; '));
-  assert.ok(problems.some(p => /confirm by email/.test(p)), problems.join('; '));
-  assert.ok(problems.some(p => /successfully started/.test(p)), problems.join('; '));
+// The success view as it stood on main before Decision 19 (after PR 15).
+const PRE_19 = `  const isPlainDownload = !resource.isComingSoon && !resource.isOpenDirectly && actionType !== 'gdrive';
+
+  const renderSuccess = () => (
+    <div className="text-center py-8 animate-fade-in-scale">
+      <h2 className="text-2xl font-black text-ink tracking-tight mb-2">{isPlainDownload ? 'Your download has started' : "You're All Set!"}</h2>
+      <p className="text-gray-600 text-sm max-w-sm mx-auto mb-8 leading-relaxed">
+        {resource.isComingSoon
+          ? "We've added your email. We will notify you as soon as this brand new resource launches!"
+          : resource.isOpenDirectly
+            ? "The web app/calculator has opened in a new tab! Welcome to our community."
+            : actionType === 'gdrive'
+              ? "Your Google Drive folder has opened! You will now receive future updates and free resources."
+              : "Check your email to confirm your subscription."}
+      </p>
+      <span>Open in Google Drive</span> Back to Library
+    </div>
+  );
+`;
+
+test('negative control: the pre-Decision 19 success views fail the copy check', () => {
+  const problems = successCopyProblems(PRE_19);
+  assert.deepEqual(problems, ['no successCopy']);
+  // With a successCopy that still carries the old lines, every old claim is caught by name.
+  const oldCopy = src.replace(/const successCopy = [\s\S]*?;\n/, `const successCopy = resource.isComingSoon
+    ? { heading: "You're All Set!", line: "We've added your email. We will notify you as soon as this brand new resource launches!" }
+    : resource.isOpenDirectly
+      ? { heading: "You're All Set!", line: "The web app/calculator has opened in a new tab! Welcome to our community." }
+      : actionType === 'gdrive'
+        ? { heading: "You're All Set!", line: "Your Google Drive folder has opened! You will now receive future updates and free resources." }
+        : { heading: 'Your download has started', line: 'Check your email to confirm your subscription.' };
+`);
+  assert.notEqual(oldCopy, src, 'the broken copy differs from the source');
+  const old = successCopyProblems(oldCopy);
+  for (const p of [/All Set/, /welcome/, /We've added your email/, /will now receive/, /coming soon line does not say to confirm/, /tool line does not say to confirm/, /Google Drive line does not say to confirm/]) {
+    assert.ok(old.some(x => p.test(x)), `${p} not caught: ${old.join('; ')}`);
+  }
+});
+
+test('negative control: each success view is checked on its own', () => {
+  const cases = [
+    ["'Almost done'", "'You\\'re on the list'", /coming soon heading|on the list/],
+    ["'Your tool opened in a new\\u00a0tab'", "'Your calculator is ready'", /tool heading/],
+    ["'Google Drive opened in a new\\u00a0tab'", "'Welcome aboard'", /Google Drive heading|welcome/],
+    ["line: 'Check your email to confirm your subscription.' }\n      : actionType", "line: 'Enjoy the tool.' }\n      : actionType", /tool line does not say to confirm/],
+  ];
+  for (const [from, to, caught] of cases) {
+    const broken = src.replace(from, to);
+    assert.notEqual(broken, src, `the broken copy differs from the source (${from})`);
+    const problems = successCopyProblems(broken);
+    assert.ok(problems.some(p => caught.test(p)), `${caught} not caught: ${problems.join('; ')}`);
+  }
+  const noDrive = src.replace('<span>Open in Google Drive</span>', '<span>Done</span>');
+  assert.notEqual(noDrive, src);
+  assert.ok(successCopyProblems(noDrive).some(p => /Drive link/.test(p)));
 });
