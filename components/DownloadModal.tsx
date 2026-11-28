@@ -166,6 +166,10 @@ const DownloadModal: React.FC<DownloadModalProps> = ({
     }
   };
 
+  // Kit's success still leaves a confirmation email to click (double opt-in), so the plain
+  // download case says only what has happened and what is left to do (Decision 17, bpm-data #190).
+  const isPlainDownload = !resource.isComingSoon && !resource.isOpenDirectly && actionType !== 'gdrive';
+
   const renderSuccess = () => (
     <div className="text-center py-8 animate-fade-in-scale">
       <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-500 mb-6 border border-emerald-100 shadow-sm">
@@ -173,7 +177,7 @@ const DownloadModal: React.FC<DownloadModalProps> = ({
           <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
         </svg>
       </div>
-      <h2 className="text-2xl font-black text-ink tracking-tight mb-2">You're All Set!</h2>
+      <h2 className="text-2xl font-black text-ink tracking-tight mb-2">{isPlainDownload ? 'Your download has started' : "You're All Set!"}</h2>
       <p className="text-gray-600 text-sm max-w-sm mx-auto mb-8 leading-relaxed">
         {resource.isComingSoon 
           ? "We've added your email. We will notify you as soon as this brand new resource launches!"
@@ -181,7 +185,7 @@ const DownloadModal: React.FC<DownloadModalProps> = ({
             ? "The web app/calculator has opened in a new tab! Welcome to our community."
             : actionType === 'gdrive'
               ? "Your Google Drive folder has opened! You will now receive future updates and free resources."
-              : "Your download has successfully started! Check your downloads folder, and welcome to our community."}
+              : "Check your email to confirm your subscription."}
       </p>
       
       <div className="flex flex-col gap-3">

@@ -22,7 +22,7 @@ async function drive(submit, { reply, staleAfterKit = false }) {
 }
 
 // Codex P2 (a): a signup Kit is holding is never remembered as a subscription, and tapping
-// "Finish signing up" never shows "You're All Set!". Returns the problems found.
+// "Finish signing up" never shows the success view. Returns the problems found.
 async function heldSignupProblems(submit, openCheck) {
   const problems = [];
   const { calls } = await drive(submit, { reply: HOLD });
@@ -48,7 +48,7 @@ async function lateReplyProblems(submit) {
   return problems;
 }
 
-test('a successful signup shows "You\'re All Set!" and is remembered', async () => {
+test('a successful signup shows the success view and is remembered', async () => {
   const { view, calls } = await drive(submitSignup, { reply: { status: 'success' } });
   assert.equal(view, 'done');
   assert.deepEqual(calls, ['subscribe', 'logLead', 'clearPending', 'rememberSubscriber', 'show:done']);
@@ -65,7 +65,7 @@ test('a held signup stays pending, and "Finish signing up" says to check email i
 });
 
 test('negative control: the PR 14 behaviour fails the held-signup check', async () => {
-  // PR 14's click handler: remember the visitor as subscribed and jump to "You're All Set!".
+  // PR 14's click handler: remember the visitor as subscribed and jump to the success view.
   const pr14OpenCheck = (_view, show) => show({ name: 'done' });
   const pr14Submit = async deps => {
     const r = await deps.subscribe();
@@ -151,4 +151,36 @@ test('negative control: the source check catches PR 14\'s click handler', () => 
   assert.notEqual(pr14, src, 'the broken copy differs from the source');
   const problems = finishProblems(pr14);
   assert.ok(problems.some(p => /saveSubscriberEmail calls/.test(p)), problems.join('; '));
+});
+
+// Decision 17 (bpm-data #190): Kit's success still leaves a confirmation email under double
+// opt-in, so the download success view never claims more than that. Returns the problems found.
+function successCopyProblems(text) {
+  const problems = [];
+  const view = text.match(/const renderSuccess = \(\) => \(([\s\S]*?)\n  \);/);
+  if (!view) return ['no success view'];
+  const body = view[1];
+  if (!body.includes("isPlainDownload ? 'Your download has started'")) problems.push('the download heading is not "Your download has started"');
+  if (!body.includes('"Check your email to confirm your subscription."')) problems.push('the download line does not say to confirm by email');
+  // Phrases only the old download line used (the calculator line's "Welcome" is capitalized).
+  for (const claim of [/successfully started/, /downloads folder/, /welcome to our community/]) {
+    if (claim.test(body)) problems.push(`the download line still says ${claim.source}`);
+  }
+  if (!/const isPlainDownload = !resource\.isComingSoon && !resource\.isOpenDirectly && actionType !== 'gdrive';/.test(text)) problems.push('isPlainDownload does not pick out the plain download case');
+  return problems;
+}
+
+test('the download success view says the download started and to confirm by email, nothing more', () => {
+  assert.deepEqual(successCopyProblems(src), []);
+});
+
+test('negative control: the old download success copy fails the copy check', () => {
+  const old = src
+    .replace("isPlainDownload ? 'Your download has started' : \"You're All Set!\"", '"You\'re All Set!"')
+    .replace('"Check your email to confirm your subscription."', '"Your download has successfully started! Check your downloads folder, and welcome to our community."');
+  assert.notEqual(old, src, 'the broken copy differs from the source');
+  const problems = successCopyProblems(old);
+  assert.ok(problems.some(p => /heading/.test(p)), problems.join('; '));
+  assert.ok(problems.some(p => /confirm by email/.test(p)), problems.join('; '));
+  assert.ok(problems.some(p => /successfully started/.test(p)), problems.join('; '));
 });
